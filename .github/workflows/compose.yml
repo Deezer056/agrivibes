@@ -16,5 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cp .env.example .env
+      - run: echo "POSTGRES_PASSWORD=ci-only-not-a-secret" >> .env   
       - run: docker compose config --quiet
       - run: docker compose build

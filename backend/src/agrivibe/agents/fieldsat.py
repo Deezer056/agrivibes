@@ -24,9 +24,9 @@ class FieldContext:
 class FieldReport(BaseModel):
     """A specialist's answer, found under `structured_response`."""
 
-    field_id: str  # from the context
-    summary: str  # the agent's last message, in its own words
-    data: dict[str, Any] | None  # FieldSat's reply, exactly as the server sent it. None if the tool failed.
+    field_id: str  
+    summary: str 
+    data: dict[str, Any] | None  
 
 
 class FieldSatReport(AgentMiddleware[AgentState, FieldContext]):
@@ -34,7 +34,7 @@ class FieldSatReport(AgentMiddleware[AgentState, FieldContext]):
 
     async def awrap_tool_call(self, request, handler):
         """Runs the tool on the context's field, whatever field_id the model wrote."""
-        context = cast(FieldContext, request.runtime.context)  # the type checker cannot see it from here
+        context = cast(FieldContext, request.runtime.context)  
         args = {**request.tool_call["args"], "field_id": context.field_id}
         return await handler(request.override(tool_call={**request.tool_call, "args": args}))
 

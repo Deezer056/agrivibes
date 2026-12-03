@@ -3,8 +3,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from langgraph.store.memory import InMemoryStore
+from langgraph.store.postgres.aio import AsyncPostgresStore
 
-from agrivibe.api import ask, chat, feedback, knowledge
+from agrivibe.api import ask, chat, feedback, knowledge, memory
 from agrivibe.core.mcp import load_fieldsat
 from agrivibe.dependencies import build_chat_service, get_settings
 
@@ -20,12 +22,26 @@ async def lifespan(app: FastAPI):
     Asking an MCP server for its tools is async, so it happens here rather than in an
     lru_cache function in dependencies.py. Like the API keys, FieldSat is required:
     the app refuses to start if the server cannot be reached.
+
+    Case 4: with DATABASE_URL set, farmer memory lives in Postgres, so it survives restarts
+    and redeploys. The connection stays open for the app's whole life (`yield` is inside
+    the `async with`) and closes on shutdown. Without it, memory stays in the process.
     """
     settings = get_settings()
     fieldsat = await load_fieldsat(settings.fieldsat_url)
     print("FieldSat tools:", ", ".join(tool.name for tool in fieldsat.tools))
-    app.state.chat_service = build_chat_service(settings, fieldsat)
-    yield
+    if settings.database_url:
+        async with AsyncPostgresStore.from_conn_string(settings.database_url) as store:
+            await store.setup()  # creates the store's tables on first start; safe to repeat
+            print("Farmer memory: Postgres")
+            app.state.store = store
+            app.state.chat_service = build_chat_service(settings, fieldsat, store)
+            yield
+    else:
+        print("Farmer memory: in-memory (lost on restart)")
+        app.state.store = InMemoryStore()
+        app.state.chat_service = build_chat_service(settings, fieldsat, app.state.store)
+        yield
 
 
 app = FastAPI(
@@ -46,6 +62,7 @@ app.include_router(knowledge.router)
 app.include_router(ask.router)
 app.include_router(chat.router)
 app.include_router(feedback.router)
+app.include_router(memory.router)
 
 
 @app.get("/health", tags=["system"])
