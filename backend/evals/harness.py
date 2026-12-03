@@ -42,6 +42,9 @@ class Item:
     must_not: list[str] = field(default_factory=list)
     must_not_call: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
+    # Case 4: messages the same farmer sends first, each in its own conversation, so `input` tests
+    # what AgriVibe remembers across conversations. Empty for most items.
+    before: list[str] = field(default_factory=list)
 
 
 def load_items(subset: str) -> list[Item]:

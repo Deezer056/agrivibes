@@ -10,6 +10,7 @@ from fastapi import Request
 from langchain_pinecone import PineconeVectorStore
 from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.store.base import BaseStore
 from langgraph.store.memory import InMemoryStore
 
 from agrivibe.agents.advisory import build_advisory_agent
@@ -96,7 +97,7 @@ def get_answer_service() -> AnswerService:
     return AnswerService(rag_agent, get_tracer())
 
 
-def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
+def build_chat_service(settings: Settings, fieldsat: FieldSat, store: BaseStore | None = None) -> ChatService:
     """Builds the specialists and the orchestrator that calls them.
 
     Called once, from the lifespan in main.py: the FieldSat tools are only known after
@@ -105,6 +106,7 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
     Args:
         settings: Application settings.
         fieldsat: The tools and instructions loaded from the FieldSat MCP server.
+        store: Long-term farmer memory (Postgres from the lifespan). None means a fresh InMemoryStore.
 
     Returns:
         The service behind POST /chat.
@@ -127,8 +129,8 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
     advisory_agent = build_advisory_agent(
         model, [*advisory_guardrails(settings), *prompt_tracing(settings, "agrivibe-advisory", ADVISORY_PROMPT)]
     )
-    # Both live in process memory, so they reset when the app restarts.
-    # In production they would be database-backed (Postgres, Redis).
+    # The checkpointer (one conversation's messages) stays in process memory and resets on restart.
+    # The store (each farmer's facts) is Postgres when DATABASE_URL is set, so it survives restarts.
     orchestrator = build_orchestrator(
         model,
         fieldsat,
@@ -137,7 +139,7 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
         knowledge_agent,
         advisory_agent,
         checkpointer=InMemorySaver(),
-        store=InMemoryStore(),
+        store=store if store is not None else InMemoryStore(),
         guardrails=[*orchestrator_guardrails(
             settings,
             openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
@@ -146,6 +148,11 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
     return ChatService(orchestrator, observability=get_observability(), tags=tags)
+
+
+def get_store(request: Request) -> BaseStore:
+    """The long-term farmer memory the lifespan opened (Postgres, or in-memory without DATABASE_URL)."""
+    return request.app.state.store
 
 
 def get_chat_service(request: Request) -> ChatService:

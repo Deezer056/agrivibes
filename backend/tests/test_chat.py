@@ -210,20 +210,26 @@ def test_a_new_message_clears_findings_but_keeps_requirements(client, vector_sto
 
 
 def test_the_farm_is_remembered_in_a_new_conversation(client, vector_store):
-    replies = dict(FIELD_STATE)
-    replies["orchestrator"] = FIELD_STATE["orchestrator"] + [
-        AIMessage(content="Hello again."),
-        AIMessage(content="Hello."),
-    ]
-    _, models = use_orchestrator(vector_store, **replies)
+    # Case 4: only update_farm_memory writes long-term memory, so the farmer states their farm first.
+    farm = {"field_id": MINNERIYA, "crop": "paddy", "variety": "BG 300", "sowing_date": "2026-10-10"}
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("update_farm_memory", farm)),
+            AIMessage(content="Noted."),
+            AIMessage(content="Hello again."),
+            AIMessage(content="Hello."),
+        ],
+    )
 
-    chat(client, "Is my Minneriya field stressed?", user_id="farmer-001")
+    chat(client, "I grow BG 300 paddy on my Minneriya field, sown on 2026-10-10.", user_id="farmer-001")
     chat(client, "Hi", user_id="farmer-001")  # a new thread, same farmer
     chat(client, "Hi", user_id="farmer-002")  # a new thread, another farmer
 
     same_farmer = models["orchestrator"].received[-2][0].text  # the system prompt of each call
     other_farmer = models["orchestrator"].received[-1][0].text
     assert f"This farmer's saved field is {MINNERIYA} (paddy)" in same_farmer
+    assert "variety: BG 300; sown on: 2026-10-10" in same_farmer
     assert "This farmer's saved field" not in other_farmer
 
 

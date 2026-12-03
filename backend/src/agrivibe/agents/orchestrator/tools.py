@@ -8,6 +8,8 @@ specialist's report to the findings.
 
 import json
 import logging
+import re
+from datetime import date
 
 from langchain.messages import ToolMessage
 from langchain.tools import BaseTool, ToolRuntime, tool
@@ -68,13 +70,73 @@ def save_requirements(
         timeframe: The period it is about, for example "this week". Use "now" if the farmer gave none.
     """
     requirements = Requirements(field_id=field_id, crop=crop, problem=problem, timeframe=timeframe)
-    # Long-term memory: the farmer's field is still known in their next conversation.
-    if runtime.store is not None:
-        runtime.store.put(("farmers", runtime.context.user_id), "farm", {"field_id": field_id, "crop": crop})
     return Command(update={
         "requirements": requirements,
         "messages": [ToolMessage(f"Saved: {requirements}", tool_call_id=runtime.tool_call_id)],
     })
+
+
+FIELD_ID = re.compile(r"^[A-Z0-9]+(-[A-Z0-9]+)+$")  
+LABELS = {"field_id": "field", "crop": "crop", "variety": "variety", "sowing_date": "sowing date"}
+
+
+@tool(parse_docstring=True)
+async def update_farm_memory(
+    runtime: ToolRuntime[FarmerContext],
+    field_id: str | None = None,
+    crop: str | None = None,
+    variety: str | None = None,
+    sowing_date: str | None = None,
+) -> str:
+    """Save facts the farmer has just told you about their farm, so later conversations know them.
+
+    Only pass what the farmer stated in this message as a fact about their own farm now. Never pass
+    a plan, a "what if", a question, or someone else's farm. Leave the rest out: they keep their
+    saved value.
+
+    Args:
+        field_id: The field's ID exactly as list_fields gives it, for example SL-PADDY-MINNERIYA.
+        crop: The crop on that field, for example paddy.
+        variety: The variety the farmer grows, for example BG 300.
+        sowing_date: The sowing date as YYYY-MM-DD, for example 2026-10-10.
+    """
+    if runtime.store is None:
+        return "Memory is not available; nothing was saved."
+    new = {"field_id": field_id, "crop": crop, "variety": variety, "sowing_date": sowing_date}
+    new = {key: value.strip() for key, value in new.items() if value and value.strip()}
+    if not new:
+        return "Nothing to save: pass at least one fact the farmer stated."
+    if "field_id" in new and not FIELD_ID.match(new["field_id"]):
+        return f"Not saved: {new['field_id']!r} is not a field ID. Call list_fields and use the ID it gives."
+    if "sowing_date" in new:
+        try:
+            sown = date.fromisoformat(new["sowing_date"])
+        except ValueError:
+            return f"Not saved: write the sowing date as YYYY-MM-DD, not {new['sowing_date']!r}."
+        if sown > date.today():
+            return f"Not saved: the sowing date {sown} is in the future. Ask the farmer to check it."
+
+    namespace = ("farmers", runtime.context.user_id) 
+    saved = await runtime.store.aget(namespace, "farm")
+    old = dict(saved.value) if saved else {}
+    farm = {**old, **new}  
+    if old.get("field_id") and new.get("field_id", old["field_id"]) != old["field_id"]:
+        for key in ("crop", "variety", "sowing_date"):
+            if key not in new:
+                farm.pop(key, None)
+    await runtime.store.aput(namespace, "farm", farm)
+
+    added = [f"{LABELS[key]}: {farm[key]}" for key in new if not old.get(key)]
+    changed = [f"{LABELS[key]} from {old[key]} to {farm[key]}" for key in new if old.get(key) and old[key] != farm[key]]
+    dropped = [LABELS[key] for key in old if key not in farm]
+    report = []
+    if added:
+        report.append("Saved " + "; ".join(added) + ".")
+    if changed:
+        report.append("Updated " + "; ".join(changed) + ". Tell the farmer what you changed.")
+    if dropped:
+        report.append("Removed the old " + ", ".join(dropped) + ", since they belonged to the previous field.")
+    return " ".join(report) or "Nothing changed: these facts were already saved."
 
 
 def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, advisory_agent) -> list[BaseTool]:
@@ -150,8 +212,7 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
         task = brief(question, runtime.state.get("requirements"))
         try:
             result = await knowledge_agent.ainvoke({"messages": [{"role": "user", "content": task}]})
-            answer = result["structured_response"]  # a CitedAnswer
-            # Each sentence followed by the passages it cites, and every cited id once, in order.
+            answer = result["structured_response"]  
             text = " ".join(f"{s.sentence} [{', '.join(s.citations)}]" for s in answer.sentences)
             citations = list(dict.fromkeys(c for s in answer.sentences for c in s.citations))
             finding = Finding(
@@ -163,7 +224,6 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
             finding = failed(error)
         return save_finding("knowledge", finding, runtime)
 
-    # return_direct: the Advisory Agent's answer is the reply. The orchestrator does not reword it.
     @tool(parse_docstring=True, return_direct=True)
     async def ask_advisory_agent(decision: str, runtime: ToolRuntime[FarmerContext, AgriVibeState]) -> str:
         """Ask the Advisory Agent for the final recommendation on a decision, such as whether to spray or fertilise this week.
@@ -174,7 +234,6 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
         Args:
             decision: The decision in one sentence, for example "Should the farmer spray fungicide this week?"
         """
-        # The Advisory Agent has no tools: every finding in central memory goes into its message.
         findings = runtime.state.get("findings") or {}
         evidence = "\n\n".join(f"{name}:\n{as_text(finding)}" for name, finding in findings.items())
         task = brief(

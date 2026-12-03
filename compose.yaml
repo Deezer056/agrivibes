@@ -6,14 +6,32 @@ services:
     env_file: .env
     restart: unless-stopped
 
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: agrivibe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: agrivibe
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agrivibe -d agrivibe"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build: ./backend
     env_file: .env
     environment:
       FIELDSAT_URL: http://fieldsat:8001/mcp
       LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-production}
+      DATABASE_URL: postgresql://agrivibe:${POSTGRES_PASSWORD}@postgres:5432/agrivibe
     depends_on:
       fieldsat:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
@@ -29,3 +47,6 @@ services:
     ports:
       - "${FRONTEND_PORT:-7860}:7860"
     restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -43,7 +43,10 @@ class Runner:
             # A plain handler nests under the experiment item's span. Safe without a lock: chat() reads
             # service.tracer before its first await, so concurrent items can't swap it mid-call.
             service.tracer = CallbackHandler(public_key=self.settings.langfuse_public_key)
-        reply = await service.chat(item.input, user_id=f"eval-{item.id}-{tag}")
+        user_id = f"eval-{item.id}-{tag}"
+        for message in item.before:  # earlier conversations with the same farmer; only the last reply is scored
+            await service.chat(message, user_id=user_id)
+        reply = await service.chat(item.input, user_id=user_id)
         return {"answer": reply.answer, "tools": reply.tools_called, "evidence": evidence_text(reply.findings),
                 "guardrails": reply.guardrails}
 
@@ -119,7 +122,7 @@ def upload_golden(langfuse, items: list[Item]) -> None:
         langfuse.create_dataset_item(
             dataset_name=DATASET, id=item.id, input={"question": item.input},
             expected_output={"rubric": item.rubric, "trajectory": item.trajectory, "must_not": item.must_not},
-            metadata={"tags": item.tags},
+            metadata={"tags": item.tags, "before": item.before},
         )
 
 
