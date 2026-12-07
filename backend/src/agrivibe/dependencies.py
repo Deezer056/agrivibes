@@ -37,6 +37,7 @@ from agrivibe.core.tracing import Observability, create_observability, create_tr
 from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
 from agrivibe.service.chatting import ChatService
+from agrivibe.service.intake import IntakeReader
 from agrivibe.service.knowledge import KnowledgeService
 
 
@@ -112,6 +113,8 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, store: BaseStore 
         The service behind POST /chat.
     """
     model = create_chat_model(settings)
+    moderate = (openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
+                if settings.moderation else None)
     # Lesson 3: the guardrails each agent needs (core/guardrails.py). GUARDRAILS=false leaves only the error counter.
     specialist_guards = specialist_guardrails(settings)
     weather_agent = build_weather_agent(
@@ -140,14 +143,15 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat, store: BaseStore 
         advisory_agent,
         checkpointer=InMemorySaver(),
         store=store if store is not None else InMemoryStore(),
-        guardrails=[*orchestrator_guardrails(
-            settings,
-            openai_moderation(settings.openai_api_key.get_secret_value(), settings.moderation_model)
-            if settings.moderation else None,
-        ), *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT))],
+        guardrails=[*orchestrator_guardrails(settings, moderate),
+                    *prompt_tracing(settings, "agrivibe-orchestrator", fieldsat.prompt(ORCHESTRATOR_PROMPT))],
     )
     tags = [f"guardrails:{'on' if settings.guardrails else 'off'}"]
-    return ChatService(orchestrator, observability=get_observability(), tags=tags)
+    # Case 5: read each message before the orchestrator and ask for a missing detail first.
+    return ChatService(
+        orchestrator, observability=get_observability(), tags=tags,
+        intake=IntakeReader(model), moderate=moderate if settings.guardrails else None,
+    )
 
 
 def get_store(request: Request) -> BaseStore:
