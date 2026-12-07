@@ -44,8 +44,8 @@ Two optional fields were added to the eval item, because both cases span more th
 | 5 | 4. Saved field: "When is the first top dressing due?" → no question | `clarify-saved-field-top-dressing` |
 | 5 | Own inputs | `clarify-field-state-no-field`, `clarify-harvest-needs-field`, `clarify-irrigate-named-field`, `clarify-knowledge-no-question`, `clarify-reply-with-field-id`, `clarify-two-questions-max` |
 
-Item ids are `clarify-…`, not `ask-…`: `ask-saved-field-top-dressing` contains `sk-` followed by 20
-characters, which CI's API key scan flags.
+Item ids are `clarify-…`, not `ask-…`: a long id starting with `ask-` contains `sk-` followed by 20 or
+more letters and dashes, which is exactly what CI's API key scan looks for.
 
 ### Results (real model, frozen FieldSat, knowledge off)
 
