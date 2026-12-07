@@ -8,3 +8,8 @@ __pycache__/
 .DS_Store
 backend/evals/results/*
 !backend/evals/results/.gitkeep
+
+# Terraform
+infra/.terraform/
+infra/*.tfvars
+infra/*.tfstate*

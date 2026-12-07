@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored) and fill in your own values.
+my_ip_cidr          = "203.0.113.7/32"                   # your public IP: curl https://checkip.amazonaws.com
+ssh_public_key_path = "C:/Users/you/.ssh/agrivibes-ec2.pub" # ssh-keygen -t ed25519 -f ~/.ssh/agrivibes-ec2
+budget_email        = "you@example.com"                  # where cost alerts go
