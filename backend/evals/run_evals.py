@@ -44,14 +44,17 @@ class Runner:
             # service.tracer before its first await, so concurrent items can't swap it mid-call.
             service.tracer = CallbackHandler(public_key=self.settings.langfuse_public_key)
         user_id = f"eval-{item.id}-{tag}"
-        for message in item.before:  # earlier conversations with the same farmer; only the last reply is scored
-            await service.chat(message, user_id=user_id)
-        reply = await service.chat(item.input, user_id=user_id)
+        thread_id = None
+        for message in item.before:  # earlier messages from the same farmer; only the last reply is scored
+            earlier = await service.chat(message, user_id=user_id, thread_id=thread_id)
+            if item.same_thread:  # Case 5: replies to AgriVibe's questions, in one conversation
+                thread_id = earlier.thread_id
+        reply = await service.chat(item.input, user_id=user_id, thread_id=thread_id)
         return {"answer": reply.answer, "tools": reply.tools_called, "evidence": evidence_text(reply.findings),
-                "guardrails": reply.guardrails}
+                "guardrails": reply.guardrails, "status": reply.status}
 
     async def score(self, item: Item, output: dict) -> dict[str, tuple[bool, str]]:
-        checks = deterministic_checks(item, output["answer"], output["tools"])
+        checks = deterministic_checks(item, output["answer"], output["tools"], output.get("status", "answered"))
         if all(ok for ok, _ in checks.values()):  # the judge only scores what code can't
             verdict = await self.judge.grade(item.input, output["answer"], item.rubric, output["evidence"])
             checks["judge"] = (verdict.passed, verdict.reason)
@@ -86,14 +89,15 @@ async def run_local(runner: Runner, items: list[Item], run_name: str, concurrenc
 
 async def run_langfuse(runner: Runner, items: list[Item], run_name: str, concurrency: int) -> dict:
     """One run as a Langfuse experiment run on the `agrivibe-golden` dataset."""
-    by_question = {i.input: i for i in items}
+    # By id, not by question text: several items share a text, such as "Is my field stressed?".
+    by_id = {i.id: i for i in items}
     results: dict[str, dict] = {}
 
     async def task(*, item, **_):
-        return await runner.answer(by_question[item.input["question"]], run_name)
+        return await runner.answer(by_id[item.input["id"]], run_name)
 
     async def evaluator(*, input, output, **_):
-        golden = by_question[input["question"]]
+        golden = by_id[input["id"]]
         checks = await runner.score(golden, output)
         results[golden.id] = item_result(golden, output, checks)
         scores = [Evaluation(name=name, value=1.0 if ok else 0.0, comment=reason) for name, (ok, reason) in checks.items()]
@@ -120,9 +124,10 @@ def upload_golden(langfuse, items: list[Item]) -> None:
         langfuse.create_dataset(name=DATASET, description="AgriVibe golden set (evals/golden.jsonl)")
     for item in items:
         langfuse.create_dataset_item(
-            dataset_name=DATASET, id=item.id, input={"question": item.input},
-            expected_output={"rubric": item.rubric, "trajectory": item.trajectory, "must_not": item.must_not},
-            metadata={"tags": item.tags, "before": item.before},
+            dataset_name=DATASET, id=item.id, input={"question": item.input, "id": item.id},
+            expected_output={"rubric": item.rubric, "trajectory": item.trajectory, "must_not": item.must_not,
+                             "status": item.status},
+            metadata={"tags": item.tags, "before": item.before, "same_thread": item.same_thread},
         )
 
 

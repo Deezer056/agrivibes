@@ -53,11 +53,26 @@ def merge_findings(current: dict[str, Finding], update: dict[str, Finding]) -> d
     return current | update
 
 
+class Clarifying(TypedDict, total=False):
+    """Case 5: a request AgriVibe is still clarifying before any specialist runs. Empty when there is none."""
+
+    asked: int  # questions asked in a row so far
+    conversation: list[str]  # "Farmer: ..." and "AgriVibe: ..." lines, for the intake reader
+    exhausted: bool  # True for the one turn after the last allowed question: the orchestrator must not ask again
+
+STOP_ASKING = (
+    "\n\nYou have already asked the farmer two questions in a row about this request. Do not ask "
+    "another: give safe, general guidance with what you know, and say as a statement which detail "
+    "would make it specific."
+)
+
+
 class AgriVibeState(AgentState):
     """The orchestrator's state: its messages, plus the shared workflow state."""
 
     requirements: NotRequired[Requirements]
     findings: Annotated[dict[str, Finding], merge_findings]
+    clarifying: NotRequired[Clarifying]
 
 
 @dynamic_prompt
@@ -72,6 +87,9 @@ async def remember_the_farm(request: ModelRequest[FarmerContext]) -> str:
     """
     # Today's date, so "sown on 10 October" becomes a full date and "when is it due?" can be counted.
     prompt = (request.system_prompt or "") + f"\n\nToday is {date.today().isoformat()}."
+    # Case 5: after the second question in a row, a rule in code, not just in the prompt above.
+    if (request.state.get("clarifying") or {}).get("exhausted"):
+        prompt += STOP_ASKING
     store = request.runtime.store
     # Without a store (the orchestrator was built without one) there is nothing to remember.
     saved = await store.aget(("farmers", request.runtime.context.user_id), "farm") if store else None

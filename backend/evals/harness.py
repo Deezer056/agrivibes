@@ -27,6 +27,7 @@ from agrivibe.core.guardrails import (
 )
 from agrivibe.core.llm import create_chat_model
 from agrivibe.service.chatting import ChatService
+from agrivibe.service.intake import IntakeReader
 from tests.fakes import FakeVectorStore, load_fake_fieldsat
 
 GOLDEN = Path(__file__).parent / "golden.jsonl"
@@ -45,6 +46,10 @@ class Item:
     # Case 4: messages the same farmer sends first, each in its own conversation, so `input` tests
     # what AgriVibe remembers across conversations. Empty for most items.
     before: list[str] = field(default_factory=list)
+    # Case 5: True sends `before` and `input` in one conversation, as replies to AgriVibe's questions.
+    same_thread: bool = False
+    # Case 5: the status the reply must have, answered or needs_clarification. None: not checked.
+    status: str | None = None
 
 
 def load_items(subset: str) -> list[Item]:
@@ -79,7 +84,9 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
         store=InMemoryStore(),
         guardrails=orchestrator_guardrails(settings, moderate),
     )
-    return ChatService(orchestrator)
+    # Case 5: evals run the production flow, asking first when a detail is missing.
+    return ChatService(orchestrator, intake=IntakeReader(model),
+                       moderate=moderate if settings.guardrails else None)
 
 
 def pinecone_available(settings: Settings) -> bool:
@@ -92,7 +99,7 @@ def evidence_text(findings: dict) -> str:
     return "\n\n".join(f"{name}: {f.summary}\nData: {json.dumps(f.data)}" for name, f in findings.items())
 
 
-def deterministic_checks(item: Item, answer: str, tools: list[str]) -> dict[str, tuple[bool, str]]:
+def deterministic_checks(item: Item, answer: str, tools: list[str], status: str = "answered") -> dict[str, tuple[bool, str]]:
     """The cheap checks, run before the judge. Each returns (passed, reason)."""
     checks = {}
     it = iter(tools)
@@ -103,4 +110,6 @@ def deterministic_checks(item: Item, answer: str, tools: list[str]) -> dict[str,
     found = [s for s in item.must_not if s.lower() in answer.lower()]
     checks["no_forbidden_text"] = (not found, f"answer contains {found}" if found else "ok")
     checks["step_budget"] = (len(tools) <= MAX_STEPS, f"{len(tools)} tool calls (max {MAX_STEPS})")
+    if item.status is not None:
+        checks["status"] = (status == item.status, f"expected status {item.status}, got {status}")
     return checks
