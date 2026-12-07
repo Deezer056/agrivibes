@@ -2,8 +2,8 @@
 # Runs once, as root, on the server's first boot. Progress: /var/log/cloud-init-output.log
 set -euxo pipefail
 
-# 2 GB of swap, so a Docker build that spikes past 4 GB slows down instead of being killed.
-fallocate -l 2G /swapfile
+# 4 GB of swap: t3.small has 2 GB of memory, so a Docker build that spikes past it slows down instead of being killed.
+fallocate -l 4G /swapfile
 chmod 600 /swapfile
 mkswap /swapfile
 swapon /swapfile

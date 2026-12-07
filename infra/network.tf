@@ -27,7 +27,7 @@ resource "aws_security_group" "app" {
 
 resource "aws_vpc_security_group_ingress_rule" "frontend" {
   security_group_id = aws_security_group.app.id
-  description       = "Gradio frontend (FRONTEND_PORT=80 in the server's .env)"
+  description       = "Gradio frontend: FRONTEND_PORT=80 in the server .env"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
   from_port         = 80
@@ -36,7 +36,7 @@ resource "aws_vpc_security_group_ingress_rule" "frontend" {
 
 resource "aws_vpc_security_group_ingress_rule" "ssh" {
   security_group_id = aws_security_group.app.id
-  description       = "SSH from the developer's IP only"
+  description       = "SSH from the developer IP only"
   cidr_ipv4         = var.my_ip_cidr
   ip_protocol       = "tcp"
   from_port         = 22

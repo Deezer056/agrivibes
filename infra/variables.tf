@@ -11,9 +11,9 @@ variable "aws_profile" {
 }
 
 variable "instance_type" {
-  description = "4 containers plus Docker builds on the server need about 4 GB of memory."
+  description = "A type your free plan allows (t3.small, c7i-flex.large, m7i-flex.large ...). t3.small plus 4 GB swap fits the 4 containers; change to c7i-flex.large (4 GB) if builds run out of memory."
   type        = string
-  default     = "t3.medium"
+  default     = "t3.small"
 }
 
 variable "my_ip_cidr" {
