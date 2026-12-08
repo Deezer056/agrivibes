@@ -13,3 +13,6 @@ backend/evals/results/*
 infra/.terraform/
 infra/*.tfvars
 infra/*.tfstate*
+
+# Graphify knowledge graph (local only)
+graphify-out/
