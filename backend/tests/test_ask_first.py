@@ -214,6 +214,20 @@ def test_a_flagged_message_skips_the_intake(client, vector_store):
     assert models["orchestrator"].calls == 1
 
 
+def test_a_failing_moderation_check_does_not_break_the_chat(client, vector_store):
+    # The class key gets 403 from OpenAI's Moderations endpoint. Like the orchestrator's guardrail,
+    # the intake fails open: the message goes on, and the question is still asked.
+    async def forbidden(text):
+        raise PermissionError("Error code: 403 - Forbidden")
+
+    _, _, reader = use_ask_first(vector_store, intakes=[Intake(question_type="decision")], moderate=forbidden)
+
+    body = chat(client, "Should I spray?")
+
+    assert (body["status"], body["answer"]) == ("needs_clarification", FIELD_QUESTION)
+    assert len(reader.read_calls) == 1
+
+
 def test_without_an_intake_every_message_is_answered(client, vector_store):
     use_orchestrator(vector_store, orchestrator=[AIMessage(content="Which field do you mean?")])
 
