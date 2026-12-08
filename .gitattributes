@@ -1,0 +1,2 @@
+# The boot script runs on Linux: keep Unix line endings even on Windows checkouts.
+infra/*.sh text eol=lf

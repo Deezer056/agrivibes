@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
@@ -10,6 +11,8 @@ from agrivibe.core.tracing import Observability, run_config
 from agrivibe.models.chat import ChatResponse
 from agrivibe.service.answering import current_turn
 from agrivibe.service.intake import MAX_QUESTIONS, QUESTIONS, IntakeReader, missing_details
+
+logger = logging.getLogger(__name__)
 
 
 def tools_called(messages: list[BaseMessage]) -> list[str]:
@@ -123,8 +126,14 @@ class ChatService:
             The question (None to go ahead), and the clarifying state to run the orchestrator with:
             empty, or marked exhausted when the questions ran out, so it must not ask a third.
         """
-        if self.moderate is not None and await self.moderate(message):
-            return None, {}  # the orchestrator's moderation guardrail refuses it, as without Case 5
+        if self.moderate is not None:
+            try:
+                flagged = await self.moderate(message)
+            except Exception as error:  # noqa: BLE001 - fail open, like the orchestrator's InputModeration
+                logger.warning("moderation failed before the intake, message let through: %s", error)
+                flagged = False
+            if flagged:
+                return None, {}  # the orchestrator's moderation guardrail refuses it, as without Case 5
         # The phone guardrail only redacts the newest message, so redact here too: these lines are
         # kept in the conversation and sent to the intake model.
         message = PHONE.sub("[REDACTED_PHONE]", message)
