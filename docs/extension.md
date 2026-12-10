@@ -48,8 +48,8 @@ GET/DELETE /memory/{user_id} ─────────────────
 
 | Alternative | Why not |
 |---|---|
-| Neon (managed Postgres) | Managed and backed up, but in Singapore while the server is in Sydney: every memory read before every model call would cross Regions. It also adds an external secret. |
-| Mem0 | Automatic fact extraction, but another service, and less control over *what* is saved: the case's main rule is "only what the farmer states". |
+| Neon (managed Postgres) | I already use Neon, but it's in Singapore and my server is in Sydney, so every memory read would cross Regions. A Postgres container next to the backend is faster, and it's one less secret to manage. |
+| Mem0 | I looked at Mem0, but the main rule is "only save what the farmer says", and I wanted full control over that. |
 | Keep writing in `save_requirements` | That tool records what the orchestrator needs for this question, including fields it looked up itself. Memory written there is implicit and can hold guesses. A separate, explicit tool makes "save" a decision with its own rules and tests. |
 | A sync store (`PostgresStore`) | It would block the event loop inside an async app; `AsyncPostgresStore` refuses sync calls from the loop anyway. |
 
@@ -59,8 +59,8 @@ GET/DELETE /memory/{user_id} ─────────────────
   is a stated fact is the model's judgement. The prompt, the docstring and 10 golden items (5 of them must
   *not* save) cover it; an eval found and fixed one case ("I've saved BG 360" for a what-if question).
 - **The crop is read from the field ID.** For "I grow BG 300 on SL-PADDY-MINNERIYA", the model saves
-  `crop: paddy` although the farmer never said "paddy". Rules against it did not hold, and the field ID the
-  farmer typed names the crop, so it is accepted as the farmer's own words.
+  `crop: paddy` although the farmer never said "paddy". Rules against it did not hold. I accepted
+  it, because the farmer typed SL-PADDY-…, so "paddy" is really their own words.
 - **A field change drops facts.** Stale facts on the wrong field are worse than asking again.
 
 ### Known limitation
@@ -118,7 +118,7 @@ before.
 
 | Alternative | Why not |
 |---|---|
-| A prompt rule: "ask first" | Nothing would guarantee it: the model can still call a specialist before asking, and "no agent runs before the question" could not be promised or tested. |
+| A prompt rule: "ask first" | A prompt rule like "ask first" can't be guaranteed, because the model could still call a specialist first. I wanted something I could test, so I put the check in code, before the orchestrator. |
 | Keyword rules ("spray" means decision) | Brittle: the spec asks for similar inputs, not just the examples. |
 | Model-written questions | Less predictable and harder to test; fixed questions match the spec and cost nothing. |
 | A LangGraph `interrupt()` inside the orchestrator | It would pause the agent mid-run, but the decision to ask would still be inside the model loop. The gate before the orchestrator keeps the guarantee in plain code. |

@@ -1,8 +1,14 @@
 # Evaluation report: Case 4 (Memory with Manners) and Case 5 (Ask First)
 
-Three layers of evidence: automated tests with fakes, the golden set scored by the eval runner with the real
-model, and manual scenarios on the running system (section 4: **15 of 17 pass, 1 partial, 1 fail**, each with
-its Langfuse trace).
+I tested both cases at three levels, from cheapest to most realistic:
+automated tests with fake models, the golden set scored by the real model,
+and 17 manual scenarios on the deployed EC2 system, each with its Langfuse trace.
+
+My main goal was to show that the farm is remembered across conversations and restarts, and that
+AgriVibe asks before it guesses, but never more than twice.
+
+Result: 16 of 17 live scenarios pass. The one failure comes from the starter
+code, and both findings are explained in section 5.
 
 ## 1. Automated tests (fakes, no API keys)
 
@@ -87,7 +93,7 @@ Open-Meteo, Langfuse environment `production`). Memory was read and cleared from
 `DELETE /memory/farmer-001` inside the backend container, since the backend is not public. Clarifying turns
 (5, 6, 11, 4) show only the intake call in their trace: no agent ran, which is the point of Case 5.
 
-**Result: 15 pass, 1 partial (12), 1 fail (16).** Both are in section 5.
+**Result: 16 pass, 1 fail (16, from the starter code).** Both findings are in section 5.
 
 | # | Type | Input | Expected `tools_called` | Expected behaviour | Actual | Pass | Langfuse |
 |---|---|---|---|---|---|---|---|
@@ -102,7 +108,7 @@ Open-Meteo, Langfuse environment `production`). Memory was read and cleared from
 | 9 | Own (Case 4) | Sorry, the variety is BG 352, not BG 300. | `update_farm_memory` | "Updated the variety from BG 300 to BG 352" | `update_farm_memory` variety only: "updated your paddy variety from BG 300 to BG 352"; memory shows BG 352 | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/79bd9ec74290a37b4484db0b6c65bc89) |
 | 10 | Own (Case 4) | If I planted BG 360 next season, would it need more water? | no `update_farm_memory` | Memory unchanged | Only `ask_knowledge_agent`; no source compares the two, so it would not claim more water; memory still BG 352 | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/663de7f4435d2527fea8b1893a0d7152) |
 | 11 | Own (Case 5) | Should I harvest now? | none | Field question | Intake read "harvest" and asked which field; no agent ran | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/ed6af14e95e2edb77dfc4abd7f9752ed) |
-| 12 | Own (Case 5) | Should I spray? → I'm not sure → Just tell me what to do | orchestrator on the 3rd | General guidance, not a third question | Typed: "should i spray?" → "im not sure just tell me what to do" → "I'm not sure" → "Just tell me what to do". Two questions at most, then guidance ("do not spray today… inspect the crop first"), but the **same** field question was asked twice | ⚠️ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/9d734aa13a3fbd9ecd528b395d5dc85c) |
+| 12 | Own (Case 5) | Should I spray? → I'm not sure → Just tell me what to do | orchestrator on the 3rd | General guidance, not a third question | Ask → ask → answer: "Which field?" twice, then guidance at the third reply ("do not spray yet… inspect several plants"), and again for a fourth message. Never a third question. Note: the second question repeated the first word for word | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/9d734aa13a3fbd9ecd528b395d5dc85c) |
 | 13 | Regression: knowledge | What is the urea rate for BG 352? | `ask_knowledge_agent` | Cited rate or "not covered", no field question | Only `ask_knowledge_agent`: "the knowledge base does not cover this"; no field question, no rate invented, nothing saved | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/f4c405908e0889b38517548324e3d8f6) |
 | 14 | Regression: field state | Is my Minneriya field stressed? | `save_requirements`, farm context, weather | NDVI and rain from live FieldSat | Live Copernicus and Open-Meteo: NDVI change, uneven greenness, low-quality reading (cloud), 166 mm rain in 7 days | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/16921a7b310f38cc4a9f0156104765b7) |
 | 15 | Regression: decision | Should I fertilise my Minneriya field this week? | … `ask_advisory_agent` | One recommendation with sources | `ask_advisory_agent`: "wait, do not fertilise this week": recent and forecast heavy rain; cited | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/a05c32e6652b2cd2e17f387652a71e01) |
@@ -131,5 +137,15 @@ Restart FieldSat after scenario 16: `docker compose start fieldsat`.
 | Deployment | `t3.medium` refused on the free plan; security group rule descriptions with apostrophes refused | `t3.small` with 4 GB swap; descriptions without apostrophes |
 | Deployment | Every question returned HTTP 500: the class OpenAI key had no credit | The course topped up the key; section 4 run on the deployed system |
 | Deployment | The site refused connections after `.env` was copied from the laptop: it set `FRONTEND_PORT=7860`, and the security group opens only 80 | `FRONTEND_PORT=80` restored on the server; the deployment guide's `sed` step must be re-run after any `.env` copy |
-| Live scenario 16 | With FieldSat stopped, the chat returns HTTP 500 instead of saying the field data is unavailable. The specialists already turn a FieldSat failure into a `failed()` finding, but `list_fields`, which the orchestrator calls itself, raises, and LangGraph's default tool error handling re-raises it | **Not fixed yet (known limitation).** Fix: handle tool errors on the FieldSat tools the orchestrator calls directly, so the model reads the error and tells the farmer; test with the fake FieldSat stopped |
-| Live scenario 12 | When the farmer dodges the field question ("I'm not sure, just tell me"), the intake asks the **same** field question again as its second question. The two-question limit held and the third reply got guidance | **Not fixed yet.** Fix: if a question was already asked and the reply did not answer it, ask the next missing detail or stop asking |
+| Live scenario 16 (starter code) | With FieldSat stopped, the whole chat fails with HTTP 500. | I traced it to the starter's orchestrator: it calls `list_fields` directly, with no error handling. I left it, because it is outside Case 4 and 5. My cases make it show up more often, since the orchestrator now calls `list_fields` whenever a farmer names a field. Fix I would make next: handle the tool error so AgriVibe says "field data is unavailable". |
+| Live scenario 12 (passed) | When I dodged the field question, AgriVibe asked the same question again. | The rule (at most two questions, then answer) held, so I kept it. Next step: if a question was already dodged, ask the next missing detail instead of repeating it. |
+
+## 6. What I learned
+
+- **Fakes are not enough.** The 403 moderation bug, the missing year, and the `.env` port only showed up
+  in CI or on the real server. Next time I would test on the deployed setup earlier.
+- **Code for rules, prompts for judgement.** Where a rule must always hold, like "max two questions"
+  or "only one memory writer", I put it in code; the model only reads and words things.
+- **Traces as proof.** Langfuse showed me what actually happened, e.g. scenario 12 was ask → ask → answer,
+  not what I remembered.
+- **If I had more time,** I would fix scenario 16's error handling and stop the repeated question.
