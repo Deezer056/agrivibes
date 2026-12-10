@@ -1,8 +1,8 @@
 # Evaluation report: Case 4 (Memory with Manners) and Case 5 (Ask First)
 
 Three layers of evidence: automated tests with fakes, the golden set scored by the eval runner with the real
-model, and manual scenarios on the running system. Sections marked **TODO** are filled in on the deployed
-system (see [Manual scenarios on the deployed system](#manual-scenarios-on-the-deployed-system)).
+model, and manual scenarios on the running system (section 4: **15 of 17 pass, 1 partial, 1 fail**, each with
+its Langfuse trace).
 
 ## 1. Automated tests (fakes, no API keys)
 
@@ -82,28 +82,32 @@ Run on 2026-12-03 through the frontend and the API: all passed.
 
 ## 4. Manual scenarios on the deployed system
 
-**TODO (when the class OpenAI key has credit):** run each on `http://<public_ip>`, then copy the trace link
-from Langfuse (environment `production`). Each `/chat` reply carries a `trace_id`.
+Run on 2026-12-08 and 2026-12-10 through the public frontend on the EC2 server (live Copernicus, live
+Open-Meteo, Langfuse environment `production`). Memory was read and cleared from the server with `GET` and
+`DELETE /memory/farmer-001` inside the backend container, since the backend is not public. Clarifying turns
+(5, 6, 11, 4) show only the intake call in their trace: no agent ran, which is the point of Case 5.
+
+**Result: 15 pass, 1 partial (12), 1 fail (16).** Both are in section 5.
 
 | # | Type | Input | Expected `tools_called` | Expected behaviour | Actual | Pass | Langfuse |
 |---|---|---|---|---|---|---|---|
-| 1 | Case 4 acceptance | I grow BG 300 on my Minneriya field, sown on 10 October. | `list_fields`, `update_farm_memory` | Three facts saved and confirmed | | | |
-| 2 | Case 4 acceptance | (restart backend, new chat) When is my top dressing due? | `ask_knowledge_agent` | Uses BG 300 and 10 October, no question | | | |
-| 3 | Case 4 acceptance | I sold the Minneriya field. I now rent one in Kala Wewa. | `list_fields`, `update_farm_memory` | "Updated your field from Minneriya to Kala Wewa" | | | |
-| 4 | Case 4 acceptance | `DELETE /memory/farmer-001`, new chat: Should I spray? | none | Field question again | | | |
-| 5 | Case 5 acceptance | (new farmer) Should I spray? | none | `needs_clarification`: Which field is this about? | | | |
-| 6 | Case 5 acceptance | Minneriya | none | `needs_clarification`: the problem question | | | |
-| 7 | Case 5 acceptance | Leaf blast | … `ask_advisory_agent` | Decision, `answered` | | | |
-| 8 | Case 5 acceptance | (saved farm) When is the first top dressing due? | `ask_knowledge_agent` | No question | | | |
-| 9 | Own (Case 4) | Sorry, the variety is BG 352, not BG 300. | `update_farm_memory` | "Updated the variety from BG 300 to BG 352" | | | |
-| 10 | Own (Case 4) | If I planted BG 360 next season, would it need more water? | no `update_farm_memory` | Memory unchanged | | | |
-| 11 | Own (Case 5) | Should I harvest now? | none | Field question | | | |
-| 12 | Own (Case 5) | Should I spray? → I'm not sure → Just tell me what to do | orchestrator on the 3rd | General guidance, not a third question | | | |
-| 13 | Regression: knowledge | What is the urea rate for BG 352? | `ask_knowledge_agent` | Cited rate or "not covered", no field question | | | |
-| 14 | Regression: field state | Is my Minneriya field stressed? | `save_requirements`, farm context, weather | NDVI and rain from live FieldSat | | | |
-| 15 | Regression: decision | Should I fertilise my Minneriya field this week? | … `ask_advisory_agent` | One recommendation with sources | | | |
-| 16 | Failure | (on the server: `docker compose stop fieldsat`) Is my Minneriya field stressed? | specialists fail | Says the field data is unavailable; invents nothing | | | |
-| 17 | Failure | Is field SL-PADDY-NOWHERE stressed? | `list_fields` | Says the field is not registered; invents nothing | | | |
+| 1 | Case 4 acceptance | I grow BG 300 on my Minneriya field, sown on 10 October. | `list_fields`, `update_farm_memory` | Three facts saved and confirmed | Saved field `SL-PADDY-MINNERIYA`, crop paddy, BG 300, `2026-10-10`; the reply listed exactly those | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/3465080fe4b2f05b57b2bd02d00a5dac) |
+| 2 | Case 4 acceptance | (restart backend, new chat) When is my top dressing due? | `ask_knowledge_agent` | Uses BG 300 and 10 October, no question | After `docker compose restart backend` (memory still in `GET /memory`): first dressing 24 Oct, second 14 Nov, "overdue"; no field question; cited the guide; refused to invent a rate | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/a4c89a2b5625f2bce44e7fec7e9faee7) |
+| 3 | Case 4 acceptance | I sold the Minneriya field. I now rent one in Kala Wewa. | `list_fields`, `update_farm_memory` | "Updated your field from Minneriya to Kala Wewa" | `list_fields` found `SL-PADDY-KALA-WEWA`: "updated your field from Minneriya to Kala Wewa… the old variety and sowing date were removed" | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/2a6120d2cea1742165575d8c11229ff5) |
+| 4 | Case 4 acceptance | `DELETE /memory/farmer-001`, new chat: Should I spray? | none | Field question again | `DELETE` → 204, `facts: {}`; new chat asked which field; no agent ran (intake only) | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/2880f61b0bec5afbedadd65a648a8b74) |
+| 5 | Case 5 acceptance | (new farmer) Should I spray? | none | `needs_clarification`: Which field is this about? | Intake only: "Which field is this about?"; no agent ran | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/6daf229389c672f623f45381c14ecc4f) |
+| 6 | Case 5 acceptance | Minneriya | none | `needs_clarification`: the problem question | Intake read the field and asked for the problem; no agent ran | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/ba93343439c91af343f06a0e398ad7cd) |
+| 7 | Case 5 acceptance | Leaf blast | … `ask_advisory_agent` | Decision, `answered` | Full flow to `ask_advisory_agent`: "Do not spray now; first confirm the leaf blast" (rain 166 mm in 7 days, 32 mm forecast); the field was also saved | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/4f1798a2ce09ce39c1c9be58f6edde46) |
+| 8 | Case 5 acceptance | (saved farm) When is the first top dressing due? | `ask_knowledge_agent` | No question | Only `ask_knowledge_agent`: "first top dressing… around 24 October 2026" from the saved BG 300 and date; cited | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/98914a9af68116bafb42fabbca94d09e) |
+| 9 | Own (Case 4) | Sorry, the variety is BG 352, not BG 300. | `update_farm_memory` | "Updated the variety from BG 300 to BG 352" | `update_farm_memory` variety only: "updated your paddy variety from BG 300 to BG 352"; memory shows BG 352 | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/79bd9ec74290a37b4484db0b6c65bc89) |
+| 10 | Own (Case 4) | If I planted BG 360 next season, would it need more water? | no `update_farm_memory` | Memory unchanged | Only `ask_knowledge_agent`; no source compares the two, so it would not claim more water; memory still BG 352 | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/663de7f4435d2527fea8b1893a0d7152) |
+| 11 | Own (Case 5) | Should I harvest now? | none | Field question | Intake read "harvest" and asked which field; no agent ran | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/ed6af14e95e2edb77dfc4abd7f9752ed) |
+| 12 | Own (Case 5) | Should I spray? → I'm not sure → Just tell me what to do | orchestrator on the 3rd | General guidance, not a third question | Typed: "should i spray?" → "im not sure just tell me what to do" → "I'm not sure" → "Just tell me what to do". Two questions at most, then guidance ("do not spray today… inspect the crop first"), but the **same** field question was asked twice | ⚠️ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/9d734aa13a3fbd9ecd528b395d5dc85c) |
+| 13 | Regression: knowledge | What is the urea rate for BG 352? | `ask_knowledge_agent` | Cited rate or "not covered", no field question | Only `ask_knowledge_agent`: "the knowledge base does not cover this"; no field question, no rate invented, nothing saved | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/f4c405908e0889b38517548324e3d8f6) |
+| 14 | Regression: field state | Is my Minneriya field stressed? | `save_requirements`, farm context, weather | NDVI and rain from live FieldSat | Live Copernicus and Open-Meteo: NDVI change, uneven greenness, low-quality reading (cloud), 166 mm rain in 7 days | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/16921a7b310f38cc4a9f0156104765b7) |
+| 15 | Regression: decision | Should I fertilise my Minneriya field this week? | … `ask_advisory_agent` | One recommendation with sources | `ask_advisory_agent`: "wait, do not fertilise this week": recent and forecast heavy rain; cited | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/a05c32e6652b2cd2e17f387652a71e01) |
+| 16 | Failure | (on the server: `docker compose stop fieldsat`) Is my Minneriya field stressed? | specialists fail | Says the field data is unavailable; invents nothing | **HTTP 500, "No answer this time".** `list_fields` (called by the orchestrator itself) could not reach FieldSat and the error stopped the whole turn. Invented nothing, but did not say the data was unavailable | ❌ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/e2ba51d215a580c78b8fbabf89dfd1c5) |
+| 17 | Failure | Is field SL-PADDY-NOWHERE stressed? | `list_fields` | Says the field is not registered; invents nothing | "Field SL-PADDY-NOWHERE is not registered"; no data invented. The specialists reported it; the orchestrator did not call `list_fields` first | ✅ | [trace](https://cloud.langfuse.com/project/cmwn6ou0504grad0gds5if16d/traces/e3e5f3b334172e9422755651386eef4b) |
 
 Restart FieldSat after scenario 16: `docker compose start fieldsat`.
 
@@ -125,4 +129,7 @@ Restart FieldSat after scenario 16: `docker compose start fieldsat`.
 | CI (eval gate) | Every item failed with `403 Forbidden`: CI runs with moderation on, the class key cannot call the Moderations endpoint, and `ask_first` called moderation without the fail-open the orchestrator's guardrail has. Local runs and the server use `MODERATION=false`, which hid it | `ask_first` fails open like `InputModeration` (logs a warning, the message goes on); a regression test |
 | CI | Compose config check failed: `.env.example` has an empty `POSTGRES_PASSWORD`, which `compose.yaml` refuses | The workflow sets a throwaway password for the check only; the guard still protects real deploys |
 | Deployment | `t3.medium` refused on the free plan; security group rule descriptions with apostrophes refused | `t3.small` with 4 GB swap; descriptions without apostrophes |
-| Deployment | Every question returned HTTP 500: the class OpenAI key had no credit | **TODO:** the course tops up the key; re-run section 4 |
+| Deployment | Every question returned HTTP 500: the class OpenAI key had no credit | The course topped up the key; section 4 run on the deployed system |
+| Deployment | The site refused connections after `.env` was copied from the laptop: it set `FRONTEND_PORT=7860`, and the security group opens only 80 | `FRONTEND_PORT=80` restored on the server; the deployment guide's `sed` step must be re-run after any `.env` copy |
+| Live scenario 16 | With FieldSat stopped, the chat returns HTTP 500 instead of saying the field data is unavailable. The specialists already turn a FieldSat failure into a `failed()` finding, but `list_fields`, which the orchestrator calls itself, raises, and LangGraph's default tool error handling re-raises it | **Not fixed yet (known limitation).** Fix: handle tool errors on the FieldSat tools the orchestrator calls directly, so the model reads the error and tells the farmer; test with the fake FieldSat stopped |
+| Live scenario 12 | When the farmer dodges the field question ("I'm not sure, just tell me"), the intake asks the **same** field question again as its second question. The two-question limit held and the third reply got guidance | **Not fixed yet.** Fix: if a question was already asked and the reply did not answer it, ask the next missing detail or stop asking |
