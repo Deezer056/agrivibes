@@ -3,6 +3,10 @@
 A multi-agent paddy advisory assistant for Sri Lankan farmers: a FastAPI backend with an orchestrator and
 four specialist agents, a Gradio frontend, and the FieldSat MCP server for field evidence.
 
+This is my fork for the STEM Link AI Engineer final project. I chose Case 4 and Case 5 because
+a farming assistant that forgets the farm, or guesses instead of asking, isn't useful to a real farmer.
+It runs live on AWS EC2 at http://52.64.215.13, deployed with Terraform, and I tested it with 17 live scenarios
+(see [docs/evaluation.md](docs/evaluation.md)).
 This fork adds two extension cases:
 
 - **Case 4, Memory with Manners:** each farmer's field, crop, variety and sowing date are kept in Postgres,

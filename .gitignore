@@ -16,3 +16,6 @@ infra/*.tfstate*
 
 # Graphify knowledge graph (local only)
 graphify-out/
+
+# Demo video speaking notes (private)
+docs/demo-script.md

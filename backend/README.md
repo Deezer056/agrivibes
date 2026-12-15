@@ -1,5 +1,8 @@
 # AgriVibe backend
 
+> This is the starter's build log. My changes for the final project (Case 4 memory, Case 5 ask first)
+> are described in the root [README](../README.md) and [docs/extension.md](../docs/extension.md).
+
 The backend behind AgriVibe, an advisory app for farmers in Sri Lanka. It is a FastAPI app
 built across the STEMLink AI Engineer Bootcamp. The code is kept small on purpose, but the
 layout is the one you would use at work.
@@ -423,7 +426,7 @@ everything: each kind of memory has one owner and one lifetime.
 | `messages` | the chat with the farmer | the thread | the orchestrator | the orchestrator only |
 | `requirements` | field, crop, problem, time frame | the thread | `save_requirements` | the specialist tools |
 | `findings` | each specialist's `summary` and `data` | one message | the specialist tools | the API response (and the Advisory Agent in step 13) |
-| Store, `("farmers", user_id)` | the farmer's field | across threads | `save_requirements` | `remember_the_farm` |
+| Store, `("farmers", user_id)` | field, crop, variety, sowing date (Postgres, Case 4) | across threads and restarts | `update_farm_memory` only | `remember_the_farm` |
 
 How it is wired:
 

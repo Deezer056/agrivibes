@@ -44,6 +44,9 @@ flowchart LR
     be --> lf["Langfuse (production)"]
 ```
 
+The parts I added are the Postgres service (Case 4 memory) and the intake check before the orchestrator
+(Case 5). Everything else follows the starter's design.
+
 ## What is public
 
 | Service | Port | Reachable from |
@@ -72,7 +75,7 @@ flowchart LR
 
 | Down | Effect |
 |---|---|
-| FieldSat | Weather and Farm Context fail; their findings say so and the answer names what is missing. The backend still starts only once FieldSat is healthy |
+| FieldSat | If a specialist's FieldSat call fails, its finding says so and the answer names what is missing. But the orchestrator's own `list_fields` call (starter code) has no error handling, so a turn that needs it fails with HTTP 500 (live scenario 16 in [evaluation.md](evaluation.md)). The backend starts only once FieldSat is healthy |
 | Postgres | The backend does not start (it waits for Postgres to be healthy). Data is on the `pgdata` volume and survives container restarts |
 | OpenAI | Every chat fails with HTTP 500 (seen when the class key ran out of credit); `/health` still answers |
 | Backend | The frontend shows "Backend offline" |

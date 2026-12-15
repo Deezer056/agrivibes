@@ -133,6 +133,8 @@ aws ec2 describe-instance-types --filters Name=free-tier-eligible,Values=true --
 
 On-demand prices in Sydney when this was set up: `t3.small` (2 GB) $0.0264/h, `c7i-flex.large` (4 GB)
 $0.1107/h, `m7i-flex.large` (8 GB) $0.1197/h. `t3.small` with 4 GB swap was chosen as the cheapest that fits.
+I first tried `t3.medium`, but the free plan refused it, so I switched to `t3.small` and added 4 GB swap
+so the four containers fit in 2 GB of memory.
 
 ## Cost control
 
@@ -140,6 +142,8 @@ $0.1107/h, `m7i-flex.large` (8 GB) $0.1197/h. `t3.small` with 4 GB swap was chos
   the month is forecast to go over. Alerts are checked about once a day.
 - **OpenAI:** the course's key and its spending limit are managed by the course.
 - **Running cost:** about $0.63/day for the instance, plus the Elastic IP and 30 GB disk.
+- **My routine:** I check the budget alerts about once a day, and I will tear the server down with
+  `terraform destroy` after the viva.
 
 ## Teardown plan
 
